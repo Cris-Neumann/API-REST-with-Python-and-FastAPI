@@ -1,48 +1,45 @@
-# Stack tecnológico
+# Tecnologías
 
-Versiones mínimas en `pyproject.toml`; versiones exactas fijadas en `uv.lock`
-(las indicadas abajo son las resueltas en diciembre de 2026).
+Versiones exactas en `requirements.txt` y `requirements-dev.txt`.
 
-## Runtime
+## La API
 
-| Paquete | Versión | Para qué | Por qué este |
-|---|---|---|---|
-| fastapi | 0.168 | Framework HTTP, validación, OpenAPI | Tipado nativo, dependencias, docs automáticas |
-| uvicorn[standard] | 0.56 | Servidor ASGI | Estándar de facto para FastAPI |
-| sqlalchemy | 2.1 | ORM y construcción de SQL | API 2.0 tipada (`Mapped`, `select`) |
-| pyodbc | 5.x | Driver DB-API para SQL Server | El dialecto `mssql+pyodbc` es el más maduro |
-| alembic | 1.20 | Migraciones versionadas | Del mismo autor que SQLAlchemy; autogenerate |
-| pydantic | 2.14 | Esquemas de entrada/salida | Validación rápida (núcleo en Rust) |
-| pydantic-settings | 2.16 | Configuración desde env/.env | Validación tipada al arrancar |
-| pyjwt | 2.15 | Firmar/verificar JWT | Mantenido; sustituye a python-jose (CVE-2024-33663/33664) |
-| pwdlib[argon2] | 0.4 | Hash de contraseñas | Argon2id; sustituye a passlib (sin mantenimiento) |
-| python-multipart | — | Formularios (`OAuth2PasswordRequestForm`) | Requerido por FastAPI para forms |
+| Paquete | Versión | Para qué sirve, en una frase |
+|---|---|---|
+| fastapi | 0.168 | Define las URLs, valida lo que llega y genera la documentación `/docs` |
+| uvicorn | 0.58 | El servidor que recibe las peticiones HTTP y se las pasa a FastAPI |
+| sqlalchemy | 2.1 | Escribe el SQL por nosotros a partir de clases de Python |
+| pyodbc | 5.5 | El "cable" entre Python y SQL Server (necesita ODBC Driver 18 instalado) |
+| pydantic-settings | 2.16 | Lee `.env` y avisa al arrancar si falta algo obligatorio |
+| pyjwt | 2.15 | Crea y comprueba los tokens del login |
+| pwdlib[argon2] | 0.4 | Convierte contraseñas en hashes que no se pueden revertir |
+| python-multipart | 0.0.37 | Permite leer el formulario del login |
+| redis | 8.2 | Cliente para hablar con Redis (la caché) |
 
-**Sistema:** ODBC Driver 18 for SQL Server. **Base de datos:** SQL Server 2022
-(Developer en Docker para local y CI). SQLite se usa solo en los tests locales.
+Pydantic (los esquemas del JSON) viene incluido con FastAPI.
 
 ## Desarrollo
 
-| Paquete | Para qué |
+| Paquete | Para qué sirve |
 |---|---|
-| pytest, pytest-cov | Tests y cobertura (mínimo 90 %) |
-| httpx2 | Cliente HTTP de `TestClient` (Starlette ≥ 1.x lo prefiere a httpx) |
-| ruff | Lint + formato (reglas E, W, F, I, B, UP, N, S, SIM, RUF, C4, PT) |
-| mypy (+ plugin pydantic) | Tipado estricto |
-| pre-commit | Hooks locales (ruff, mypy) |
+| pytest | Ejecuta los tests |
+| httpx2 | Lo usa el cliente de pruebas de FastAPI para simular peticiones |
+| fakeredis | Un Redis falso en memoria, para testear la caché sin instalar Redis |
+| ruff | Revisa errores comunes y formatea el código |
 
-## Herramientas
+## Servicios externos
 
-- **uv:** gestión de Python, entorno virtual y lockfile (`uv sync --locked` en CI).
-- **Docker Compose:** SQL Server local (`docker-compose.yml`).
-- **GitHub Actions:** `.github/workflows/ci.yml` (calidad + tests SQLite, y tests contra SQL Server).
+| Servicio | Obligatorio | Notas |
+|---|---|---|
+| SQL Server | Sí (o SQLite para probar) | `docker compose up -d` levanta uno local |
+| Redis | No | Sin Redis la API funciona igual, sin caché. En Windows requiere Docker |
+| ODBC Driver 18 | Solo con SQL Server | Descarga de Microsoft |
 
-## Retirado del proyecto original
+## Retirado
 
 | Antes | Motivo |
 |---|---|
-| `requirements.txt` sin versiones | Incompleto (faltaba pyodbc, passlib, jose, bcrypt) y no reproducible |
-| python-jose | Mantenimiento irregular y CVEs históricos |
-| passlib + bcrypt | passlib sin mantenimiento; Argon2 es la recomendación actual (OWASP) |
-| python-dotenv | No se usaba; pydantic-settings lee `.env` |
-| `sql_scripts/*.sql` | Sustituidos por Alembic (esquema) y `scripts/seed.py` (datos) |
+| python-jose, passlib | Sin mantenimiento; reemplazados por PyJWT y pwdlib |
+| python-dotenv | pydantic-settings ya lee `.env` |
+| `sql_scripts/*.sql` | Reemplazados por `scripts/setup_db.py` |
+| Alembic, mypy, uv, pre-commit | Retirados en la simplificación (ADR-012) |

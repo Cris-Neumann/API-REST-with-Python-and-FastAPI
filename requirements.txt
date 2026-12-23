@@ -1,0 +1,10 @@
+# Dependencias de la API. Instalar con: pip install -r requirements.txt
+fastapi==0.168.4            # framework web
+uvicorn[standard]==0.58.0   # servidor que ejecuta la API
+sqlalchemy==2.1.10          # habla con la base de datos
+pyodbc==5.5.0               # driver para SQL Server (requiere ODBC Driver 18)
+pydantic-settings==2.16.4   # lee la configuración del archivo .env
+pyjwt==2.15.1               # tokens JWT para el login
+pwdlib[argon2]==0.4.2       # hash seguro de contraseñas
+python-multipart==0.0.37    # formulario de login
+redis==8.2.1                # caché (opcional)

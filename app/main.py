@@ -1,50 +1,40 @@
-"""Application factory. Run with: ``uv run uvicorn app.main:app --reload``."""
+"""Punto de entrada. Arranca con: uvicorn app.main:app --reload
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+Recorrido de una petición, por ejemplo GET /api/v1/customers:
+  main.py -> routers/customers.py -> security.py (¿token válido?)
+          -> cache.py (¿está en Redis?) -> database.py + models.py (consulta SQL)
+          -> schemas.py (forma del JSON) -> respuesta al cliente
+"""
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import logging
 
-from app.api.errors import register_exception_handlers
-from app.api.health import router as health_router
-from app.api.middleware import REQUEST_ID_HEADER, request_context_middleware
-from app.api.v1.router import api_router
-from app.core.config import get_settings
-from app.core.logging import configure_logging
-from app.db.session import get_engine
+from fastapi import FastAPI, Response, status
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.database import DbSession
+from app.routers import auth, customers, products
 
-@asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    get_engine().dispose()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+app = FastAPI(
+    title="Customers & Products API",
+    version="2.0.0",
+    description="Clientes y productos sobre SQL Server, con login JWT y caché Redis opcional.",
+)
 
-def create_app() -> FastAPI:
-    settings = get_settings()
-    configure_logging(settings.log_level)
-
-    app = FastAPI(
-        title=settings.app_name,
-        version=settings.app_version,
-        description="Customers and products catalogue secured with OAuth2 + JWT.",
-        lifespan=lifespan,
-    )
-    if settings.cors_origins:
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=settings.cors_origins,
-            allow_methods=["GET", "POST"],
-            allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
-            expose_headers=[REQUEST_ID_HEADER],
-        )
-    app.middleware("http")(request_context_middleware)
-    register_exception_handlers(app)
-
-    app.include_router(health_router)
-    app.include_router(api_router, prefix=settings.api_v1_prefix)
-    return app
+# Todas las rutas de datos cuelgan de /api/v1 (si algún día cambian, se crea /api/v2).
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(customers.router, prefix="/api/v1")
+app.include_router(products.router, prefix="/api/v1")
 
 
-app = create_app()
+@app.get("/health", tags=["health"])
+def health(db: DbSession, response: Response) -> dict[str, str]:
+    """Comprueba que la API está viva y puede hablar con la base de datos."""
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "error", "database": "unreachable"}
+    return {"status": "ok", "database": "ok"}
