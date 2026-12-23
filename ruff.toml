@@ -1,0 +1,9 @@
+# Configuración de Ruff (revisa y formatea el código): ruff check . && ruff format .
+line-length = 100
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+
+# conftest.py define variables de entorno antes de importar la app (a propósito).
+[lint.per-file-ignores]
+"tests/conftest.py" = ["E402"]

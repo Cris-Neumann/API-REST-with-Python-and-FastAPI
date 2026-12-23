@@ -1,65 +1,54 @@
 ---
 name: api-security
-description: Authentication, authorization, JWT, password hashing, secrets and secure error handling in this API. Use when touching login, tokens, protected routes, user data, configuration secrets, CORS, or when reviewing a change for security issues.
+description: Login JWT, protección de rutas, hash de contraseñas, secretos y revisión de seguridad en esta API. Usar al tocar el login, los tokens, rutas protegidas, datos de usuarios o la configuración secreta, o al revisar un cambio buscando problemas de seguridad.
 ---
 
-# API security
+# Seguridad de la API
 
-The non-negotiable rules are in `CLAUDE.md`. This skill explains how the pieces work and how to
-change them safely.
+Reglas obligatorias en `CLAUDE.md`. Todo el código de seguridad está en `app/security.py`
+y `app/routers/auth.py`.
 
-## How authentication works today
+## Cómo funciona
 
-- `POST /api/v1/auth/token` (`app/api/v1/endpoints/auth.py`) → `AuthService.login`.
-- Unknown email → `burn_password_check()` so response time does not reveal which emails exist.
-  Wrong password, unknown email and inactive user return the **same** 401 message.
-- Token (`app/core/security.py`): PyJWT HS256 with `sub` (user id as string), `type="access"`,
-  `iss`, `aud`, `iat`, `nbf`, `exp` (15 min default).
-- `decode_access_token` pins the algorithm list, requires all claims and checks `type`.
-  `alg=none`, a foreign key, a wrong audience or an expired token all fail (tests in
-  `tests/unit/test_security.py`).
-- `get_current_user` (`app/api/deps.py`) reloads the user on every request and rejects missing or
-  inactive users with 401 + `WWW-Authenticate: Bearer`.
+- `POST /api/v1/auth/token` busca el usuario por email y verifica el hash (Argon2). Clave mala,
+  email desconocido o usuario inactivo → el mismo 401.
+- `create_access_token(user_id)` firma `{sub, exp}` con `JWT_SECRET_KEY` (HS256, 15 min).
+- `get_current_user` decodifica fijando `algorithms=["HS256"]` (así se rechaza `alg=none`),
+  comprueba la caducidad y vuelve a cargar el usuario: si se borró o desactivó → 401.
 
-## Procedures
+## Procedimientos
 
-**Protect a new router:** `APIRouter(..., dependencies=[Depends(get_current_user)])`; if the
-handler needs the user, take `current_user: CurrentUser` instead. Add the route to
-`test_protected_routes_require_a_token`.
+**Proteger un router:** `APIRouter(..., dependencies=[Depends(get_current_user)])`. Si la
+función necesita el usuario, recibir `user: CurrentUser`. Añadir la URL a
+`test_routes_require_token`.
 
-**Restrict to superusers (when write endpoints exist):** add in `deps.py`
+**Restringir a administradores (cuando haya escrituras):**
 ```python
 def require_superuser(user: CurrentUser) -> User:
     if not user.is_superuser:
-        raise ForbiddenError()  # new AppError subclass with status_code = 403
+        raise HTTPException(status_code=403, detail="Not enough permissions")
     return user
 ```
-Do not add it before a route uses it.
+No añadirlo hasta que una ruta lo use.
 
-**Store a password:** only `hash_password()`. To change the algorithm, pwdlib's
-`verify_and_update` lets you rehash on next login. Never log passwords, tokens or hashes.
+**Guardar una contraseña:** solo `hash_password()`. Nunca escribir contraseñas, tokens ni
+hashes en los logs.
 
-**Add a secret/config value:** field in `Settings` (`SecretStr` for secrets, no default for
-required ones), document it in `.env.example` with a placeholder, read it via `get_settings()`.
+**Nuevo valor secreto:** campo en `app/config.py` sin valor por defecto y una línea de ejemplo
+en `.env.example`.
 
-**Rotate `JWT_SECRET_KEY`:** change the env var and restart; every issued token becomes invalid
-(acceptable with 15-minute tokens). Generate with `python -c "import secrets; print(secrets.token_hex(32))"`.
-The key hardcoded in the original repository is public in git history: never reuse it.
+**Cambiar `JWT_SECRET_KEY`:** cambiarla en `.env` y reiniciar; los tokens anteriores dejan de valer.
+La clave que estaba en el código original es pública (historial de git): no reutilizarla.
 
-**CORS:** `CORS_ORIGINS` JSON list; empty = no CORS middleware. Never `["*"]` with credentials.
+## Revisión rápida
 
-## Review checklist
+- [ ] Ninguna ruta de datos sin `get_current_user`.
+- [ ] Ningún esquema de respuesta con `hashed_password`.
+- [ ] Parámetros acotados (`max_length`, `ge`, `le`).
+- [ ] SQL siempre con `select()` o `text()` con parámetros `:nombre`, nunca concatenando texto.
+- [ ] La caché no guarda nada que dependa del usuario logueado.
+- [ ] Ningún secreto con valor real en el código ni en `.env.example`.
 
-- [ ] No route serving data without `get_current_user`.
-- [ ] Response schemas exclude `hashed_password` and other internals.
-- [ ] Errors raise domain exceptions; nothing echoes stack traces, SQL or driver messages
-      (the 503/500 handlers already hide them — do not bypass them).
-- [ ] Inputs constrained (lengths, ranges, `extra="forbid"` on query models).
-- [ ] SQL only through SQLAlchemy constructs/bound parameters; `text()` only with `:params`.
-- [ ] New config secrets come from the environment, with no usable default.
-- [ ] Login-related changes keep failure responses indistinguishable.
+## Pendiente (no implementado)
 
-## Not implemented yet (Hito 5)
-
-Refresh tokens, token revocation, rate limiting on `/auth/token`, RBAC on write endpoints.
-Do not describe them as existing.
+Refresh tokens, roles en endpoints, rate limiting del login. No describirlos como existentes.

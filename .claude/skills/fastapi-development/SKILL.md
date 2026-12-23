@@ -1,70 +1,56 @@
 ---
 name: fastapi-development
-description: Add or change endpoints, routers, schemas, services or dependencies in this FastAPI project. Use when creating a new resource or endpoint, changing an API contract, adding query parameters or pagination, or wiring a new dependency.
+description: Añadir o cambiar rutas, routers, esquemas o la caché Redis de esta API FastAPI. Usar al crear un recurso o endpoint nuevo, cambiar el JSON de respuesta, añadir filtros o paginación, o cachear un listado.
 ---
 
-# FastAPI development in this project
+# Desarrollo con FastAPI en este proyecto
 
-Project-wide rules (layers, conventions, security) live in `CLAUDE.md`; this skill is the
-step-by-step procedure.
+Reglas generales en `CLAUDE.md`. Aquí, el paso a paso. Estructura plana: no crear capas
+services/repositories.
 
-## Add a new read resource (example: `orders`)
+## Añadir un recurso de solo lectura (ejemplo: `orders`)
 
-Do the layers bottom-up, mirroring `customers`:
+1. **Tabla** en `app/models.py` (copiar el estilo de `Product`). Ver skill `database-engineering`.
+2. **Esquema** en `app/schemas.py`: `OrderOut(BaseModel)` con
+   `model_config = ConfigDict(from_attributes=True)`.
+3. **Router** `app/routers/orders.py`, copiando `products.py`:
+   - `router = APIRouter(prefix="/orders", tags=["orders"], dependencies=[Depends(get_current_user)])`
+   - Listado: parámetros con `Annotated[..., Query(...)]` acotados (`max_length`, `ge`, `le`),
+     `paginate(db, query, Order.id, limit, offset)` y respuesta `Page[OrderOut]`.
+   - Por id: `Annotated[int, Path(gt=0)]`, `db.get(Order, id)`, 404 con `HTTPException`.
+4. **Registrar** en `app/main.py`: `app.include_router(orders.router, prefix="/api/v1")`.
+5. **Tests** en `tests/test_api.py` (y añadir las URLs a `test_routes_require_token`).
+6. Actualizar la tabla de endpoints del README.
 
-1. **Model** `app/models/order.py` with `Mapped[...]` columns; export it in `app/models/__init__.py`.
-   Then follow the `database-engineering` skill to create the migration.
-2. **Schemas** `app/schemas/order.py`:
-   - `OrderRead(BaseModel)` with `model_config = ConfigDict(from_attributes=True)`.
-   - `OrderQuery(PaginationParams)` for filters; constrain every field (`min_length`, `max_length`, `ge`...).
-     `PaginationParams` has `extra="forbid"`, so unknown query params return 422.
-3. **Repository** `app/repositories/order.py`: `get()` with `session.get`, `list()` building a
-   `select()` and returning `paginate(...)` with `order_by=Order.id`.
-4. **Service** in `app/services/` : raise `NotFoundError("Order", id)`, never `HTTPException`.
-5. **Dependency** in `app/api/deps.py`: `get_order_service` + `OrderServiceDep = Annotated[...]`.
-6. **Router** `app/api/v1/endpoints/orders.py`:
-   ```python
-   router = APIRouter(
-       prefix="/orders",
-       tags=["orders"],
-       dependencies=[Depends(get_current_user)],
-       responses=COMMON_ERROR_RESPONSES,
-   )
+## Cachear un listado con Redis
 
+Patrón usado en `customers.py` y `products.py`:
 
-   @router.get("", summary="List orders")
-   def list_orders(query: Annotated[OrderQuery, Query()], service: OrderServiceDep) -> Page[OrderRead]:
-       return service.list(query)
+```python
+key = f"orders:list:{status}:{limit}:{offset}"  # un valor por cada parámetro
+cached = cache.read(key)
+if cached is not None:
+    response.headers["X-Cache"] = "HIT"
+    return Page[OrderOut](**cached)
+# ... consulta ...
+cache.save(key, page.model_dump())
+response.headers["X-Cache"] = "MISS"
+```
 
+- La clave debe incluir **todos** los parámetros que cambian la respuesta.
+- No cachear `/auth/*` ni nada que dependa del usuario logueado.
+- Si se añaden escrituras: tras escribir, borrar las claves `"<recurso>:list:*"` (o bajar el TTL).
+- `cache.read`/`cache.save` ya toleran que Redis falle: no añadir `try` alrededor.
 
-   @router.get(
-       "/{order_id}",
-       response_model=OrderRead,
-       responses={404: {"description": "Order not found", "content": {PROBLEM_JSON: {}}}},
-   )
-   def get_order(order_id: Annotated[int, Path(gt=0)], service: OrderServiceDep) -> Order:
-       return service.get(order_id)
-   ```
-7. Register it in `app/api/v1/router.py`.
-8. Tests: unit test for the service with a fake repository, integration tests (add the resource to
-   `RESOURCES` in `tests/integration/test_catalog.py` if it shares the catalogue contract, and to
-   `test_protected_routes_require_a_token`). See the `api-testing` skill.
+## Reglas rápidas
 
-## Rules of thumb
+- Rutas `def`, nunca `async def` (la BD es síncrona).
+- Códigos: 200 lectura, 201 creación, 204 borrado, 401 sin login, 404 no existe, 422 parámetros mal.
+- Mantener el código explícito y con comentarios en español: el autor está aprendiendo.
 
-- `def`, not `async def`, for anything touching the SQLAlchemy session (see ADR-003).
-- Return ORM objects + `response_model=...Read` for single items; return `Page[...]` for lists.
-- Status codes: 200 read, 201 + `Location` for create, 204 for delete, 404 missing,
-  409 conflict (unique violation), 422 validation. Errors always via domain exceptions so
-  `app/api/errors.py` renders problem+json.
-- New domain error: subclass `AppError` in `app/core/exceptions.py` with a `status_code`.
-- Keep routers thin: no SQL, no business rules.
-- Document responses (`summary`, `responses=`) so `/docs` stays accurate.
+## Antes de terminar
 
-## Checklist before finishing
-
-- [ ] Router protected with `get_current_user` (unless intentionally public, like `/health`).
-- [ ] Query/path params constrained; list endpoint paginated with a stable order.
-- [ ] No secrets or password hashes in any response schema.
-- [ ] `uv run ruff check . && uv run mypy app scripts tests && uv run pytest --cov` green.
-- [ ] README endpoint table and `docs/architecture.md` updated if the API surface changed.
+- [ ] Router protegido con `get_current_user`.
+- [ ] Parámetros acotados y listado paginado.
+- [ ] `ruff check . && ruff format --check . && pytest` en verde.
+- [ ] README y `docs/architecture.md` al día si cambiaron las rutas.
