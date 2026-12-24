@@ -58,7 +58,7 @@ sequenceDiagram
         K-->>R: JSON guardado
         R-->>C: 200, X-Cache: HIT
     else no está, caducó o Redis caído
-        R->>D: SELECT COUNT(*) ... ; SELECT ... ORDER BY id OFFSET/FETCH
+        R->>D: SELECT COUNT(*) y SELECT ... ORDER BY id OFFSET/FETCH
         D-->>R: filas
         R->>K: save(clave, JSON, 60 s)
         R-->>C: 200, X-Cache: MISS
