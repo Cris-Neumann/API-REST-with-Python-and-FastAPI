@@ -38,7 +38,7 @@ docker compose up -d                  # SQL Server + Redis locales
 Antes de terminar una tarea: `ruff check .`, `ruff format --check .` y `pytest` en verde.
 
 ## Convenciones
-- Identificadores, mensajes de la API y commits en inglés; **comentarios, docstrings y
+- Identificadores y mensajes de la API en inglés; **commits, comentarios, docstrings y
   documentación en español**, escritos para alguien que está aprendiendo.
 - Rutas `def` (no `async def`): pyodbc es bloqueante y FastAPI ejecuta `def` en un threadpool.
 - SQLAlchemy 2.0: `select()`, `db.get()`, `db.scalar(s)()`; nunca `db.query()`.
